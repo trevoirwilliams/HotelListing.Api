@@ -18,7 +18,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.IdentityModel.Tokens;
-using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi;
 using Serilog;
 using Serilog.Events;
 using Swashbuckle.AspNetCore.Filters;
@@ -250,6 +250,7 @@ try
     });
 
     builder.Services.AddEndpointsApiExplorer();
+
     builder.Services.AddSwaggerGen(options =>
     {
         // API Information
@@ -277,33 +278,41 @@ try
             Description = "Version 2 of the Hotel Listing API with enhanced features"
         });
 
+        // Include only matching grouped endpoints in each Swagger document.
+        // This assumes your controllers/actions use ApiExplorer group names such as "v1" and "v2".
+        options.DocInclusionPredicate((documentName, apiDescription) =>
+        {
+            return apiDescription.GroupName is null ||
+                   string.Equals(apiDescription.GroupName, documentName, StringComparison.OrdinalIgnoreCase);
+        });
+
         // Include XML comments
         var xmlFile = $"{Assembly.GetExecutingAssembly().GetName().Name}.xml";
         var xmlPath = Path.Combine(AppContext.BaseDirectory, xmlFile);
+
         if (File.Exists(xmlPath))
         {
             options.IncludeXmlComments(xmlPath);
         }
 
-        // Enable annotations
+        // Enable Swashbuckle annotations
         options.EnableAnnotations();
 
-        // Security Definitions
         // JWT Bearer Authentication
         options.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
         {
-            Description = "JWT Authorization header using the Bearer scheme. Enter 'Bearer' [space] and then your token in the text input below.",
+            Description = "JWT Authorization header using the Bearer scheme. Example: Bearer {token}",
             Name = "Authorization",
             In = ParameterLocation.Header,
-            Type = SecuritySchemeType.ApiKey,
-            Scheme = "Bearer",
+            Type = SecuritySchemeType.Http,
+            Scheme = JwtBearerDefaults.AuthenticationScheme,
             BearerFormat = "JWT"
         });
 
         // API Key Authentication
         options.AddSecurityDefinition("ApiKey", new OpenApiSecurityScheme
         {
-            Description = "API Key needed to access the endpoints. X-Api-Key: {API Key}",
+            Description = "API key needed to access endpoints. Header format: X-Api-Key: {API Key}",
             In = ParameterLocation.Header,
             Name = "X-Api-Key",
             Type = SecuritySchemeType.ApiKey
@@ -312,41 +321,25 @@ try
         // Basic Authentication
         options.AddSecurityDefinition("Basic", new OpenApiSecurityScheme
         {
-            Description = "Basic Authentication header",
+            Description = "Basic authentication using the Authorization header.",
             Name = "Authorization",
             In = ParameterLocation.Header,
             Type = SecuritySchemeType.Http,
             Scheme = "basic"
         });
 
-        // Add security requirements
-        options.AddSecurityRequirement(new OpenApiSecurityRequirement
-        {
-            {
-                new OpenApiSecurityScheme
-                {
-                    Reference = new OpenApiReference
-                    {
-                        Type = ReferenceType.SecurityScheme,
-                        Id = "Bearer"
-                    }
-                },
-                new string[] {}
-            }
-        });
-
-        // Add operation filters for examples
-        options.ExampleFilters();
-
-        // Custom operation filter for handling multiple auth schemes
+        // Recommended: apply security per operation using your operation filter.
+        // Do NOT also add a global security requirement unless every endpoint requires auth.
         options.OperationFilter<HotelListing.Api.Filters.SecurityRequirementsOperationFilter>();
 
-        // Order actions by method
+        // Example filters
+        options.ExampleFilters();
+
+        // Order actions by route and HTTP method
         options.OrderActionsBy(apiDesc => $"{apiDesc.RelativePath}_{apiDesc.HttpMethod}");
     });
 
     builder.Services.AddSwaggerExamplesFromAssemblyOf<Program>();
-
 
     var app = builder.Build();
 
